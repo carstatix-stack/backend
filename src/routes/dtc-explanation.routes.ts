@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 
 import { explainDtcCodesSchema } from '../schemas/dtc-explanation.schema.js';
+import * as billingService from '../services/billing.service.js';
 import * as dtcExplanationService from '../services/dtc-explanation.service.js';
 
 export async function dtcExplanationRoutes(app: FastifyInstance): Promise<void> {
@@ -20,7 +21,12 @@ export async function dtcExplanationRoutes(app: FastifyInstance): Promise<void> 
     },
     async (request, reply) => {
       const body = explainDtcCodesSchema.parse(request.body);
+      await billingService.assertCanUseAiExplanation(request.userId!);
       const result = await dtcExplanationService.explainDtcCodes(body);
+      const explainedCount = Object.keys(result.explanations ?? {}).length;
+      if (explainedCount > 0) {
+        await billingService.consumeAiExplanation(request.userId!);
+      }
       return reply.send(result);
     },
   );

@@ -1,6 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 
 import { AppError } from '../lib/errors.js';
+import {
+  billingCancelHtml,
+  billingSuccessHtml,
+} from '../lib/billing-success-html.js';
 import { renderPrivacyPolicyHtml } from '../lib/privacy-policy-html.js';
 import { renderPublicReportHtml } from '../lib/public-report-html.js';
 import * as reportService from '../services/report.service.js';
@@ -9,6 +13,14 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
   /** Public privacy policy for App Store Connect and in-app links. */
   app.get('/privacy', async (_request, reply) => {
     return reply.type('text/html').send(renderPrivacyPolicyHtml());
+  });
+
+  app.get('/billing/success', async (_request, reply) => {
+    return reply.type('text/html').send(billingSuccessHtml());
+  });
+
+  app.get('/billing/cancel', async (_request, reply) => {
+    return reply.type('text/html').send(billingCancelHtml());
   });
 
   app.get('/reports/search/:vin', async (request, reply) => {

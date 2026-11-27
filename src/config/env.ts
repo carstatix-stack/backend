@@ -40,17 +40,20 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().default('12h'),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
 
-  // Cloudinary — required for inspection photo uploads.
-  CLOUDINARY_CLOUD_NAME: z.string().min(1).optional(),
-  CLOUDINARY_API_KEY: z.string().min(1).optional(),
-  CLOUDINARY_API_SECRET: z.string().min(1).optional(),
-  CLOUDINARY_FOLDER: z.string().min(1).default('carstatix'),
-  CLOUDINARY_MAX_PHOTO_BYTES: z.coerce
+  // Cloudflare R2 — required for inspection photo/video uploads.
+  R2_ACCOUNT_ID: z.string().min(1).optional(),
+  R2_ACCESS_KEY_ID: z.string().min(1).optional(),
+  R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  R2_BUCKET: z.string().min(1).optional(),
+  /** Public base URL for objects (custom domain or r2.dev). No trailing slash. */
+  R2_PUBLIC_BASE_URL: z.string().url().optional(),
+  R2_FOLDER: z.string().min(1).default('carstatix'),
+  R2_MAX_PHOTO_BYTES: z.coerce
     .number()
     .int()
     .positive()
     .default(15 * 1024 * 1024),
-  CLOUDINARY_MAX_VIDEO_BYTES: z.coerce
+  R2_MAX_VIDEO_BYTES: z.coerce
     .number()
     .int()
     .positive()
@@ -59,6 +62,20 @@ const envSchema = z.object({
   // OpenAI — optional; required for AI DTC explanations
   OPENAI_API_KEY: z.string().min(1).optional(),
   OPENAI_MODEL: z.string().default('gpt-4o-mini'),
+
+  // Billing quotas (adjustable without code changes)
+  FREE_REPORT_PUBLISH_LIMIT: z.coerce.number().int().min(0).default(1),
+  FREE_AI_EXPLANATION_LIMIT: z.coerce.number().int().min(0).default(2),
+  PAID_REPORT_PUBLISH_LIMIT: z.coerce.number().int().min(0).default(5),
+  PAID_AI_EXPLANATION_LIMIT: z.coerce.number().int().min(0).default(10),
+
+  // Stripe — optional until payments go live
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  /** Stripe Price ID for the one-time / Pro upgrade Checkout line item. */
+  STRIPE_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_SUCCESS_URL: z.string().url().optional(),
+  STRIPE_CANCEL_URL: z.string().url().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -70,17 +87,39 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 
-export function isCloudinaryConfigured(): boolean {
+export function isR2Configured(): boolean {
   return Boolean(
-    env.CLOUDINARY_CLOUD_NAME?.trim() &&
-      env.CLOUDINARY_API_KEY?.trim() &&
-      env.CLOUDINARY_API_SECRET?.trim(),
+    env.R2_ACCOUNT_ID?.trim() &&
+      env.R2_ACCESS_KEY_ID?.trim() &&
+      env.R2_SECRET_ACCESS_KEY?.trim() &&
+      env.R2_BUCKET?.trim() &&
+      env.R2_PUBLIC_BASE_URL?.trim(),
   );
 }
 
-/** @deprecated Use [isCloudinaryConfigured]. */
+export function isStripeConfigured(): boolean {
+  return Boolean(
+    env.STRIPE_SECRET_KEY?.trim() &&
+      env.STRIPE_PRICE_ID?.trim() &&
+      env.STRIPE_WEBHOOK_SECRET?.trim(),
+  );
+}
+
+export function getQuotaLimits(plan: 'FREE' | 'PAID') {
+  if (plan === 'PAID') {
+    return {
+      reports: env.PAID_REPORT_PUBLISH_LIMIT,
+      aiExplanations: env.PAID_AI_EXPLANATION_LIMIT,
+    };
+  }
+  return {
+    reports: env.FREE_REPORT_PUBLISH_LIMIT,
+    aiExplanations: env.FREE_AI_EXPLANATION_LIMIT,
+  };
+}
+
 export function isMediaConfigured(): boolean {
-  return isCloudinaryConfigured();
+  return isR2Configured();
 }
 
 export function getCorsOrigins(): string[] | boolean {

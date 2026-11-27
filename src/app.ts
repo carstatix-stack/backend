@@ -5,10 +5,11 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 
-import { env, getCorsOrigins, isCloudinaryConfigured } from './config/env.js';
+import { env, getCorsOrigins, isR2Configured, isStripeConfigured } from './config/env.js';
 import { isAppError } from './lib/errors.js';
 import { registerAuthHooks } from './plugins/auth.plugin.js';
 import { authRoutes } from './routes/auth.routes.js';
+import { billingRoutes } from './routes/billing.routes.js';
 import { exploreRoutes } from './routes/explore.routes.js';
 import { dtcExplanationRoutes } from './routes/dtc-explanation.routes.js';
 import { obdScansRoutes } from './routes/obd-scans.routes.js';
@@ -31,7 +32,12 @@ export async function buildApp() {
         baseUri: ["'self'"],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
-        imgSrc: ["'self'", 'https://res.cloudinary.com', 'data:', 'blob:'],
+        imgSrc: [
+          "'self'",
+          'https:',
+          'data:',
+          'blob:',
+        ],
         styleSrc: ["'self'", "'unsafe-inline'"],
         scriptSrc: ["'self'"],
         connectSrc: ["'self'"],
@@ -83,12 +89,14 @@ export async function buildApp() {
       status: 'ok',
       service: 'carstatix-api',
       timestamp: new Date().toISOString(),
-      mediaUploads: isCloudinaryConfigured(),
+      mediaUploads: isR2Configured(),
       aiExplanations: Boolean(env.OPENAI_API_KEY?.trim()),
+      stripePayments: isStripeConfigured(),
     };
   });
 
   await app.register(authRoutes, { prefix: '/api/auth' });
+  await app.register(billingRoutes, { prefix: '/api/billing' });
   await app.register(vinRoutes, { prefix: '/api/vin' });
   await app.register(reportsRoutes, { prefix: '/api/reports' });
   await app.register(obdScansRoutes, { prefix: '/api/obd-scans' });

@@ -1,8 +1,8 @@
 import type { MediaType } from '@prisma/client';
 import { nanoid } from 'nanoid';
 
-import { requireCloudinaryConfig } from '../config/cloudinary.js';
-import { isCloudinaryConfigured } from '../config/env.js';
+import { requireR2Config } from '../config/r2.js';
+import { isR2Configured } from '../config/env.js';
 import { AppError } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import type {
@@ -10,11 +10,11 @@ import type {
   PresignMediaInput,
 } from '../schemas/media.schema.js';
 import {
-  assertCloudinaryAssetExists,
-  createCloudinarySignedUpload,
-  deleteCloudinaryAsset,
-  isAllowedCloudinaryUrl,
-} from './cloudinary.service.js';
+  assertR2AssetExists,
+  createR2SignedUpload,
+  deleteR2Asset,
+  isAllowedR2Url,
+} from './r2.service.js';
 import * as reportService from './report.service.js';
 
 const PHOTO_CONTENT_TYPES: Record<string, string> = {
@@ -30,11 +30,11 @@ const VIDEO_CONTENT_TYPES: Record<string, string> = {
   'video/quicktime': 'mov',
 };
 
-function assertCloudinaryEnabled(): void {
-  if (!isCloudinaryConfigured()) {
+function assertR2Enabled(): void {
+  if (!isR2Configured()) {
     throw new AppError(
       503,
-      'Media uploads are not configured on this server (set Cloudinary env vars)',
+      'Media uploads are not configured on this server (set Cloudflare R2 env vars)',
       'MEDIA_NOT_CONFIGURED',
     );
   }
@@ -53,14 +53,16 @@ function resolveExtension(type: MediaType, contentType: string): string {
   return ext;
 }
 
-function buildPublicId(
+function buildStorageKey(
   reportId: string,
   type: MediaType,
   category: string,
+  contentType: string,
 ): string {
-  const { folder } = requireCloudinaryConfig();
+  const { folder } = requireR2Config();
   const kind = type === 'PHOTO' ? 'photos' : 'videos';
-  return `${folder}/reports/${reportId}/${kind}/${category}/${nanoid(12)}`;
+  const ext = resolveExtension(type, contentType);
+  return `${folder}/reports/${reportId}/${kind}/${category}/${nanoid(12)}.${ext}`;
 }
 
 async function assertReportOwner(reportId: string, userId: string) {
@@ -72,10 +74,10 @@ export async function presignUpload(
   userId: string,
   input: PresignMediaInput,
 ) {
-  assertCloudinaryEnabled();
+  assertR2Enabled();
   await assertReportOwner(reportId, userId);
 
-  const cfg = requireCloudinaryConfig();
+  const cfg = requireR2Config();
   const maxBytes =
     input.type === 'PHOTO' ? cfg.maxPhotoBytes : cfg.maxVideoBytes;
   if (input.fileSize > maxBytes) {
@@ -86,8 +88,12 @@ export async function presignUpload(
     );
   }
 
-  resolveExtension(input.type, input.contentType);
-  const storageKey = buildPublicId(reportId, input.type, input.category);
+  const storageKey = buildStorageKey(
+    reportId,
+    input.type,
+    input.category,
+    input.contentType,
+  );
   const capturedAt = new Date(input.capturedAt);
 
   const asset = await prisma.mediaAsset.create({
@@ -102,21 +108,22 @@ export async function presignUpload(
     },
   });
 
-  const signed = createCloudinarySignedUpload({
-    type: input.type,
-    publicId: storageKey,
-    maxBytes,
+  const signed = await createR2SignedUpload({
+    storageKey,
+    contentType: input.contentType,
+    fileSize: input.fileSize,
   });
 
   return {
-    provider: 'cloudinary' as const,
+    provider: 'r2' as const,
     assetId: asset.id,
     storageKey,
     uploadUrl: signed.uploadUrl,
     method: signed.method,
-    headers: {} as Record<string, string>,
-    fields: signed.fields,
+    headers: signed.headers,
+    fields: {} as Record<string, string>,
     expiresIn: signed.expiresIn,
+    contentType: input.contentType,
   };
 }
 
@@ -126,7 +133,7 @@ export async function confirmUpload(
   assetId: string,
   input: ConfirmMediaInput = {},
 ) {
-  assertCloudinaryEnabled();
+  assertR2Enabled();
   await assertReportOwner(reportId, userId);
 
   const asset = await prisma.mediaAsset.findFirst({
@@ -150,14 +157,11 @@ export async function confirmUpload(
     };
   }
 
-  // Always verify the asset exists in our Cloudinary account.
-  const url = await assertCloudinaryAssetExists(asset.type, asset.storageKey);
+  const url = await assertR2AssetExists(asset.storageKey);
 
-  // If the client sent a URL, it must match our cloud + storage key (ignore otherwise).
   if (input.secureUrl && input.secureUrl.trim()) {
-    const cfg = requireCloudinaryConfig();
     const candidate = input.secureUrl.trim();
-    if (!isAllowedCloudinaryUrl(candidate, cfg.cloudName, asset.storageKey)) {
+    if (!isAllowedR2Url(candidate, asset.storageKey)) {
       throw new AppError(
         400,
         'Invalid media URL for this upload',
@@ -207,7 +211,7 @@ export async function deleteMediaAsset(
   userId: string,
   assetId: string,
 ) {
-  assertCloudinaryEnabled();
+  assertR2Enabled();
   await assertReportOwner(reportId, userId);
 
   const asset = await prisma.mediaAsset.findFirst({
@@ -219,7 +223,7 @@ export async function deleteMediaAsset(
   }
 
   try {
-    await deleteCloudinaryAsset(asset.type, asset.storageKey);
+    await deleteR2Asset(asset.storageKey);
   } catch {
     // Asset may never have been uploaded; still remove DB row.
   }

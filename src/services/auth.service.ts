@@ -91,6 +91,9 @@ export async function getUserById(userId: string) {
       name: true,
       phone: true,
       role: true,
+      billingPlan: true,
+      aiExplanationsUsed: true,
+      paidAt: true,
       createdAt: true,
     },
   });
@@ -99,5 +102,18 @@ export async function getUserById(userId: string) {
     throw new AppError(404, 'User not found', 'USER_NOT_FOUND');
   }
 
-  return user;
+  const { getBillingStatus } = await import('./billing.service.js');
+  const billing = await getBillingStatus(userId);
+
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    phone: user.phone,
+    role: user.role,
+    billingPlan: user.billingPlan,
+    paidAt: user.paidAt,
+    createdAt: user.createdAt,
+    billing,
+  };
 }

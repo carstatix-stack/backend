@@ -12,6 +12,18 @@ enum UserRole {
   ADMIN
 }
 
+enum BillingPlan {
+  FREE
+  PAID
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
 enum ReportStatus {
   DRAFT
   PUBLISHED
@@ -37,6 +49,14 @@ model User {
   name         String?
   phone        String?
   role         UserRole @default(SELLER)
+
+  /// FREE trial quotas vs PAID plan quotas (see env FREE_* / PAID_* limits).
+  billingPlan          BillingPlan @default(FREE) @map("billing_plan")
+  stripeCustomerId     String?     @unique @map("stripe_customer_id")
+  /// Lifetime AI explanation requests consumed (adjustable caps via env).
+  aiExplanationsUsed   Int         @default(0) @map("ai_explanations_used")
+  paidAt               DateTime?   @map("paid_at")
+
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -45,8 +65,28 @@ model User {
   consents     ConsentLog[]
   savedReports SavedReport[]
   obdScans     ObdScan[]
+  payments     Payment[]
 
   @@map("users")
+}
+
+/// Stripe Checkout / payment audit trail for the account screen.
+model Payment {
+  id                      String        @id @default(cuid())
+  userId                  String        @map("user_id")
+  stripeCheckoutSessionId String?       @unique @map("stripe_checkout_session_id")
+  stripePaymentIntentId   String?       @map("stripe_payment_intent_id")
+  amountCents             Int           @map("amount_cents")
+  currency                String        @default("usd")
+  status                  PaymentStatus @default(PENDING)
+  description             String?
+  createdAt               DateTime      @default(now()) @map("created_at")
+  updatedAt               DateTime      @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("payments")
 }
 
 model Vehicle {

@@ -20,18 +20,20 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@fastify/cors": "^11.3.0",
     "@fastify/helmet": "^13.1.1",
     "@fastify/jwt": "^10.2.2",
     "@fastify/rate-limit": "^10.3.0",
     "@prisma/client": "^6.8.2",
     "bcrypt": "^6.0.0",
-    "cloudinary": "^2.11.0",
     "dotenv": "^16.5.0",
     "fastify": "^5.12.5",
     "nanoid": "^5.1.16",
     "prisma": "^6.8.2",
     "qrcode": "^1.5.4",
+    "stripe": "^17.7.0",
     "zod": "^3.25.28"
   },
   "devDependencies": {

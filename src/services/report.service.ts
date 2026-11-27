@@ -344,6 +344,10 @@ export async function publishReport(reportId: string, userId: string) {
     throw new AppError(400, 'Report is already published', 'ALREADY_PUBLISHED');
   }
 
+  // Enforce free/paid publish quotas before generating QR / going live.
+  const { assertCanPublishReport } = await import('./billing.service.js');
+  await assertCanPublishReport(userId);
+
   const publicSlug = createPublicSlug();
   const publicUrl = buildPublicReportUrl(publicSlug, env.PUBLIC_BASE_URL);
   const qrDataUrl = await generateQrPngDataUrl(publicSlug, env.PUBLIC_BASE_URL);
