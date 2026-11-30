@@ -52,6 +52,8 @@ model User {
 
   /// FREE trial quotas vs PAID plan quotas (see env FREE_* / PAID_* limits).
   billingPlan          BillingPlan @default(FREE) @map("billing_plan")
+  /// When true, publish + AI quotas are skipped (server-only; users cannot set this).
+  billingExempt        Boolean     @default(false) @map("billing_exempt")
   stripeCustomerId     String?     @unique @map("stripe_customer_id")
   /// Lifetime AI explanation requests consumed (adjustable caps via env).
   aiExplanationsUsed   Int         @default(0) @map("ai_explanations_used")

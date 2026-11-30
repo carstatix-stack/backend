@@ -17,8 +17,13 @@ function getStripe(): Stripe {
   return stripeClient;
 }
 
+/** Sentinel used in API responses when quotas do not apply. */
+const UNLIMITED = -1;
+
 export type BillingStatus = {
   plan: BillingPlan;
+  /** Server-managed; when true, payment/quota limits are not applied. */
+  billingExempt: boolean;
   paidAt: string | null;
   obdScanning: 'unlimited';
   reports: {
@@ -45,6 +50,7 @@ export async function getBillingStatus(userId: string): Promise<BillingStatus> {
     where: { id: userId },
     select: {
       billingPlan: true,
+      billingExempt: true,
       aiExplanationsUsed: true,
       paidAt: true,
     },
@@ -58,8 +64,29 @@ export async function getBillingStatus(userId: string): Promise<BillingStatus> {
   const reportsUsed = await getPublishedReportCount(userId);
   const aiUsed = user.aiExplanationsUsed;
 
+  if (user.billingExempt) {
+    return {
+      plan: user.billingPlan,
+      billingExempt: true,
+      paidAt: user.paidAt?.toISOString() ?? null,
+      obdScanning: 'unlimited',
+      reports: {
+        used: reportsUsed,
+        limit: UNLIMITED,
+        remaining: UNLIMITED,
+      },
+      aiExplanations: {
+        used: aiUsed,
+        limit: UNLIMITED,
+        remaining: UNLIMITED,
+      },
+      stripeConfigured: isStripeConfigured(),
+    };
+  }
+
   return {
     plan: user.billingPlan,
+    billingExempt: false,
     paidAt: user.paidAt?.toISOString() ?? null,
     obdScanning: 'unlimited',
     reports: {
@@ -78,6 +105,7 @@ export async function getBillingStatus(userId: string): Promise<BillingStatus> {
 
 export async function assertCanPublishReport(userId: string): Promise<void> {
   const status = await getBillingStatus(userId);
+  if (status.billingExempt) return;
   if (status.reports.remaining <= 0) {
     throw new AppError(
       402,
@@ -91,6 +119,7 @@ export async function assertCanPublishReport(userId: string): Promise<void> {
 
 export async function assertCanUseAiExplanation(userId: string): Promise<void> {
   const status = await getBillingStatus(userId);
+  if (status.billingExempt) return;
   if (status.aiExplanations.remaining <= 0) {
     throw new AppError(
       402,
@@ -103,6 +132,16 @@ export async function assertCanUseAiExplanation(userId: string): Promise<void> {
 }
 
 export async function consumeAiExplanation(userId: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { billingExempt: true },
+  });
+  if (!user) {
+    throw new AppError(404, 'User not found', 'USER_NOT_FOUND');
+  }
+  // Exempt accounts are not metered.
+  if (user.billingExempt) return;
+
   await prisma.user.update({
     where: { id: userId },
     data: { aiExplanationsUsed: { increment: 1 } },
@@ -143,10 +182,17 @@ export async function createCheckoutSession(userId: string) {
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { billingPlan: true, email: true },
+    select: { billingPlan: true, billingExempt: true, email: true },
   });
   if (!user) {
     throw new AppError(404, 'User not found', 'USER_NOT_FOUND');
+  }
+  if (user.billingExempt) {
+    throw new AppError(
+      400,
+      'This account is billing-exempt and does not require payment',
+      'BILLING_EXEMPT',
+    );
   }
   if (user.billingPlan === 'PAID') {
     throw new AppError(400, 'Account is already on the paid plan', 'ALREADY_PAID');
