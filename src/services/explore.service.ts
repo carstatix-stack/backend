@@ -28,6 +28,7 @@ type ReportCardSource = {
 };
 
 const COVER_CATEGORY_PRIORITY = [
+  'insp_lights',
   'insp_brakes',
   'insp_tires',
   'insp_steering_suspension',

@@ -61,6 +61,7 @@ function pickCoverPhoto(media: PublicReportData['media']): MediaItem | null {
   const photos = (media ?? []).filter((m) => m.type === 'PHOTO' && m.url);
   if (!photos.length) return null;
   const preferred =
+    photos.find((m) => m.category.toLowerCase() === 'insp_lights') ??
     photos.find((m) => m.category.toLowerCase() === 'insp_brakes') ??
     photos.find((m) => m.category.toLowerCase() === 'front_exterior');
   return preferred ?? photos[0] ?? null;
