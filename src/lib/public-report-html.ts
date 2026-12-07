@@ -309,25 +309,32 @@ function renderLightbox(): string {
     <div class="lightbox-toolbar">
       <button type="button" id="lightbox-close" class="lightbox-btn" aria-label="Close">✕</button>
       <p id="lightbox-caption" class="lightbox-caption"></p>
-      <span class="lightbox-count"><span id="lightbox-index">1</span>/<span id="lightbox-total">1</span></span>
+      <div class="lightbox-actions">
+        <button type="button" id="lightbox-zoom-out" class="lightbox-btn" aria-label="Zoom out">−</button>
+        <button type="button" id="lightbox-zoom-in" class="lightbox-btn" aria-label="Zoom in">+</button>
+        <span class="lightbox-count"><span id="lightbox-index">1</span>/<span id="lightbox-total">1</span></span>
+      </div>
     </div>
     <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Previous photo">‹</button>
     <div class="lightbox-stage" id="lightbox-stage">
-      <img id="lightbox-image" alt=""/>
+      <div class="lightbox-frame" id="lightbox-frame">
+        <img id="lightbox-image" alt=""/>
+      </div>
     </div>
     <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Next photo">›</button>
-    <p class="lightbox-hint">Tap photo to zoom · pinch · swipe to browse</p>
+    <p class="lightbox-hint">Click / tap to zoom · scroll wheel · pinch · arrows to browse</p>
   </div>`;
 }
 
 function renderLightboxScript(): string {
-  // Vanilla lightbox with single-tap / pinch zoom — no external deps.
+  // Vanilla lightbox — click/wheel/pinch zoom. Kept inline; CSP allows unsafe-inline scripts.
   return `<script>
 (function () {
   var items = Array.prototype.slice.call(document.querySelectorAll('.photo[data-gallery-index]'));
   var hero = document.querySelector('.hero-photo[data-lightbox-src]');
   var root = document.getElementById('lightbox');
   var img = document.getElementById('lightbox-image');
+  var frame = document.getElementById('lightbox-frame');
   var stage = document.getElementById('lightbox-stage');
   var caption = document.getElementById('lightbox-caption');
   var indexEl = document.getElementById('lightbox-index');
@@ -335,7 +342,9 @@ function renderLightboxScript(): string {
   var closeBtn = document.getElementById('lightbox-close');
   var prevBtn = document.getElementById('lightbox-prev');
   var nextBtn = document.getElementById('lightbox-next');
-  if (!root || !img || !stage) return;
+  var zoomInBtn = document.getElementById('lightbox-zoom-in');
+  var zoomOutBtn = document.getElementById('lightbox-zoom-out');
+  if (!root || !img || !stage || !frame) return;
 
   var index = 0;
   var scale = 1;
@@ -345,10 +354,11 @@ function renderLightboxScript(): string {
   var startDist = 0;
   var startScale = 1;
   var moved = false;
-  var pinchActive = false;
+  var soloMode = false;
 
   function applyTransform() {
-    img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    frame.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    frame.classList.toggle('is-zoomed', scale > 1.01);
   }
 
   function resetZoom() {
@@ -358,9 +368,15 @@ function renderLightboxScript(): string {
     applyTransform();
   }
 
+  function setScale(next) {
+    scale = Math.min(4, Math.max(1, next));
+    if (scale === 1) { tx = 0; ty = 0; }
+    applyTransform();
+  }
+
   function toggleZoom() {
-    if (scale > 1) resetZoom();
-    else { scale = 2.5; applyTransform(); }
+    if (scale > 1.01) resetZoom();
+    else setScale(2.4);
   }
 
   function currentSrc(el) {
@@ -371,27 +387,31 @@ function renderLightboxScript(): string {
     return el.getAttribute('data-caption') || el.getAttribute('data-lightbox-caption') || '';
   }
 
+  function openShell() {
+    resetZoom();
+    root.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
   function show(i) {
-    if (!items.length) {
-      if (!hero) return;
-      img.src = currentSrc(hero);
-      caption.textContent = currentCaption(hero);
-      indexEl.textContent = '1';
-      totalEl.textContent = '1';
-      resetZoom();
-      root.hidden = false;
-      document.body.style.overflow = 'hidden';
-      return;
-    }
+    soloMode = false;
+    if (!items.length) return;
     index = (i + items.length) % items.length;
     var el = items[index];
     img.src = currentSrc(el);
     caption.textContent = currentCaption(el);
     indexEl.textContent = String(index + 1);
     totalEl.textContent = String(items.length);
-    resetZoom();
-    root.hidden = false;
-    document.body.style.overflow = 'hidden';
+    openShell();
+  }
+
+  function showSolo(src, captionText) {
+    soloMode = true;
+    img.src = src;
+    caption.textContent = captionText || '';
+    indexEl.textContent = '1';
+    totalEl.textContent = '1';
+    openShell();
   }
 
   function hide() {
@@ -403,26 +423,18 @@ function renderLightboxScript(): string {
 
   function openFromSrc(src, captionText) {
     if (!src) return;
-    var found = -1;
     for (var i = 0; i < items.length; i++) {
-      if (currentSrc(items[i]) === src) { found = i; break; }
+      if (currentSrc(items[i]) === src) {
+        show(i);
+        return;
+      }
     }
-    if (found >= 0) {
-      show(found);
-      return;
-    }
-    if (hero && currentSrc(hero) === src) {
-      show(0);
-      return;
-    }
-    // Inspection thumbs (and other one-offs) are not always in the gallery grid.
-    img.src = src;
-    caption.textContent = captionText || '';
-    indexEl.textContent = '1';
-    totalEl.textContent = '1';
-    resetZoom();
-    root.hidden = false;
-    document.body.style.overflow = 'hidden';
+    showSolo(src, captionText);
+  }
+
+  function step(delta) {
+    if (soloMode || !items.length) return;
+    show(index + delta);
   }
 
   items.forEach(function (el) {
@@ -449,9 +461,18 @@ function renderLightboxScript(): string {
 
   if (!items.length && !hero && !document.querySelector('.inspect-photo[data-gallery-src]')) return;
 
-  closeBtn.addEventListener('click', hide);
-  prevBtn.addEventListener('click', function () { show(index - 1); });
-  nextBtn.addEventListener('click', function () { show(index + 1); });
+  if (closeBtn) closeBtn.addEventListener('click', hide);
+  if (prevBtn) prevBtn.addEventListener('click', function () { step(-1); });
+  if (nextBtn) nextBtn.addEventListener('click', function () { step(1); });
+  if (zoomInBtn) zoomInBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setScale(scale + 0.5);
+  });
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setScale(scale - 0.5);
+  });
+
   root.addEventListener('click', function (e) {
     if (e.target === root || e.target === stage) hide();
   });
@@ -459,16 +480,23 @@ function renderLightboxScript(): string {
   document.addEventListener('keydown', function (e) {
     if (root.hidden) return;
     if (e.key === 'Escape') hide();
-    if (e.key === 'ArrowLeft') show(index - 1);
-    if (e.key === 'ArrowRight') show(index + 1);
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+    if (e.key === '+' || e.key === '=') setScale(scale + 0.5);
+    if (e.key === '-' || e.key === '_') setScale(scale - 0.5);
   });
 
-  // Single tap toggles zoom (matches "Tap to zoom" on thumbnails).
-  img.addEventListener('click', function (e) {
+  frame.addEventListener('click', function (e) {
     e.stopPropagation();
-    if (moved || pinchActive) return;
+    if (moved) return;
     toggleZoom();
   });
+
+  stage.addEventListener('wheel', function (e) {
+    if (root.hidden) return;
+    e.preventDefault();
+    setScale(scale + (e.deltaY < 0 ? 0.25 : -0.25));
+  }, { passive: false });
 
   function distance(a, b) {
     var dx = a.clientX - b.clientX;
@@ -478,12 +506,10 @@ function renderLightboxScript(): string {
 
   stage.addEventListener('pointerdown', function (e) {
     if (root.hidden) return;
-    if (e.target !== img && e.target !== stage) return;
     moved = false;
-    stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
     if (pointers.size === 2) {
-      pinchActive = true;
       var pts = Array.from(pointers.values());
       startDist = distance(pts[0], pts[1]);
       startScale = scale;
@@ -498,11 +524,10 @@ function renderLightboxScript(): string {
       var pts = Array.from(pointers.values());
       var dist = distance(pts[0], pts[1]);
       if (startDist > 0) {
-        scale = Math.min(4, Math.max(1, startScale * (dist / startDist)));
-        applyTransform();
+        setScale(startScale * (dist / startDist));
         moved = true;
       }
-    } else if (pointers.size === 1 && scale > 1) {
+    } else if (pointers.size === 1 && scale > 1.01) {
       var dx = e.clientX - prev.clientX;
       var dy = e.clientY - prev.clientY;
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
@@ -516,8 +541,7 @@ function renderLightboxScript(): string {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) startDist = 0;
     if (pointers.size === 0) {
-      // Keep pinchActive briefly so the synthetic click after pinch is ignored.
-      setTimeout(function () { pinchActive = false; moved = false; }, 50);
+      setTimeout(function () { moved = false; }, 40);
     }
   }
   stage.addEventListener('pointerup', endPointer);
@@ -582,21 +606,21 @@ export function renderPublicReportHtml(data: PublicReportData): string {
     html,body{margin:0}
     body{
       font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
-      background:linear-gradient(180deg,#0b1220 0%,#0b1220 180px,#eef2f7 180px,#eef2f7 100%);
+      background:linear-gradient(180deg,#0b1220 0%,#0b1220 220px,#eef2f7 220px,#eef2f7 100%);
       color:var(--ink);
       line-height:1.45;
       min-height:100vh;
     }
-    .wrap{max-width:560px;margin:0 auto;padding:16px 16px 40px}
+    .wrap{max-width:1120px;margin:0 auto;padding:20px 20px 48px}
     .brand-bar{
       display:flex;align-items:center;justify-content:space-between;
       color:#cbd5e1;font-size:12px;font-weight:600;letter-spacing:.04em;
-      text-transform:uppercase;margin-bottom:12px;
+      text-transform:uppercase;margin-bottom:14px;
     }
-    .brand-bar strong{color:#fff;font-size:14px;letter-spacing:0;text-transform:none}
+    .brand-bar strong{color:#fff;font-size:15px;letter-spacing:0;text-transform:none}
     .hero-shell{
       background:var(--card);border-radius:24px;overflow:hidden;
-      box-shadow:var(--shadow);margin-bottom:14px;
+      box-shadow:var(--shadow);margin-bottom:16px;
     }
     .hero-photo{
       position:relative;display:block;width:100%;padding:0;border:0;cursor:zoom-in;
@@ -613,10 +637,18 @@ export function renderPublicReportHtml(data: PublicReportData): string {
       padding:6px 10px;border-radius:999px;
     }
     .hero-body{padding:18px 18px 20px}
-    .hero-body h1{margin:0 0 6px;font-size:1.55rem;line-height:1.2;font-weight:800}
+    .hero-body h1{margin:0 0 6px;font-size:clamp(1.4rem,2.2vw,2rem);line-height:1.2;font-weight:800}
     .hero-sub{margin:0;color:var(--muted);font-size:14px}
     .hero-price{margin:12px 0 0;font-size:1.35rem;font-weight:800;color:var(--brand)}
     .chip-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+    .layout{
+      display:grid;
+      grid-template-columns:minmax(0,1fr);
+      gap:14px;
+      align-items:start;
+    }
+    .layout-main,.layout-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+    .layout-main > .card,.layout-side > .card{margin-bottom:0}
     .badge{
       display:inline-flex;align-items:center;font-size:11px;font-weight:700;
       padding:6px 10px;border-radius:999px;letter-spacing:.02em;
@@ -656,14 +688,14 @@ export function renderPublicReportHtml(data: PublicReportData): string {
     .stars{margin:8px 0 4px;color:#f59e0b;letter-spacing:1px;font-size:14px}
     .score-num{margin:0;font-size:12px;font-weight:700}
     .note{margin:14px 0 0;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid var(--line);font-size:14px}
-    .inspect-list{display:flex;flex-direction:column;gap:10px}
+    .inspect-list{display:grid;grid-template-columns:1fr;gap:10px}
     .inspect-item{padding:12px;background:#f8fafc;border-radius:12px;border:1px solid var(--line)}
     .inspect-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px}
     .obs{margin:8px 0 0;font-size:13px;color:#475569}
     .obs.empty{color:#94a3b8;font-style:italic}
     .inspect-photo{
       display:block;margin:10px 0 0;padding:0;border:0;background:transparent;
-      border-radius:10px;overflow:hidden;cursor:zoom-in;width:100%;max-width:220px;
+      border-radius:10px;overflow:hidden;cursor:zoom-in;width:100%;max-width:260px;
     }
     .inspect-photo img{display:block;width:100%;height:120px;object-fit:cover}
     .listing-price{font-size:1.6rem;font-weight:800;color:var(--brand)}
@@ -704,6 +736,7 @@ export function renderPublicReportHtml(data: PublicReportData): string {
       color:#e2e8f0;flex-shrink:0;
     }
     .lightbox-caption{flex:1;margin:0;font-size:13px;font-weight:600;text-transform:capitalize}
+    .lightbox-actions{display:flex;align-items:center;gap:8px}
     .lightbox-count{font-size:12px;color:#94a3b8;font-variant-numeric:tabular-nums}
     .lightbox-btn,.lightbox-nav{
       border:0;background:rgba(255,255,255,.08);color:#fff;
@@ -712,11 +745,19 @@ export function renderPublicReportHtml(data: PublicReportData): string {
     .lightbox-stage{
       flex:1;display:flex;align-items:center;justify-content:center;
       overflow:hidden;position:relative;padding:8px 52px 24px;
+      min-height:0;
     }
-    .lightbox-stage img{
-      max-width:100%;max-height:100%;object-fit:contain;
+    .lightbox-frame{
+      max-width:100%;max-height:100%;
       transform-origin:center center;will-change:transform;
-      user-select:none;-webkit-user-drag:none;
+      transition:transform .12s ease-out;
+      cursor:zoom-in;
+    }
+    .lightbox-frame.is-zoomed{cursor:zoom-out;transition:none}
+    .lightbox-frame img{
+      display:block;max-width:min(100vw - 104px,1100px);max-height:calc(100vh - 140px);
+      width:auto;height:auto;object-fit:contain;
+      user-select:none;-webkit-user-drag:none;pointer-events:none;
     }
     .lightbox-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2}
     .lightbox-prev{left:8px}
@@ -724,11 +765,31 @@ export function renderPublicReportHtml(data: PublicReportData): string {
     .lightbox-hint{
       text-align:center;color:#64748b;font-size:11px;margin:0 0 16px;flex-shrink:0;
     }
-    @media (max-width:420px){
-      .metric-grid{grid-template-columns:1fr 1fr}
-      .score-grid{grid-template-columns:1fr; }
+    @media (min-width:860px){
+      .wrap{padding:28px 32px 56px}
+      .hero-shell{
+        display:grid;
+        grid-template-columns:minmax(0,1.45fr) minmax(280px,0.9fr);
+      }
+      .hero-photo,.hero-photo-empty{
+        aspect-ratio:auto;min-height:100%;height:100%;
+      }
+      .hero-body{padding:28px 28px 28px;display:flex;flex-direction:column;justify-content:center}
+      .layout{grid-template-columns:minmax(0,1.55fr) minmax(280px,0.85fr)}
+      .metric-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+      .inspect-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+    @media (min-width:1100px){
+      .photo-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+      .inspect-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+    @media (max-width:859px){
+      .wrap{padding:16px 16px 40px}
+      .score-grid{grid-template-columns:1fr}
       .lightbox-stage{padding:8px 12px 16px}
       .lightbox-nav{display:none}
+      .lightbox-frame img{max-width:calc(100vw - 24px);max-height:calc(100vh - 140px)}
     }
   </style>
 </head>
@@ -753,19 +814,25 @@ export function renderPublicReportHtml(data: PublicReportData): string {
       </div>
     </header>
 
-    ${section('Diagnostics at a glance', renderObd(obdSummary), 'OBD scan')}
-    ${section(
-      'Vehicle inspection',
-      renderInspections(data.inspections, data.media),
-      'Checklist',
-    )}
-    ${
-      data.cosmetic
-        ? section('Cosmetic condition (legacy)', renderCosmetic(data.cosmetic), 'Appearance')
-        : ''
-    }
-    ${section('Listing', renderListing(data.listing), 'Seller')}
-    ${section('Photo gallery', renderMedia(data.media), 'Media')}
+    <div class="layout">
+      <div class="layout-main">
+        ${section('Diagnostics at a glance', renderObd(obdSummary), 'OBD scan')}
+        ${section(
+          'Vehicle inspection',
+          renderInspections(data.inspections, data.media),
+          'Checklist',
+        )}
+        ${section('Photo gallery', renderMedia(data.media), 'Media')}
+      </div>
+      <aside class="layout-side">
+        ${section('Listing', renderListing(data.listing), 'Seller')}
+        ${
+          data.cosmetic
+            ? section('Cosmetic condition (legacy)', renderCosmetic(data.cosmetic), 'Appearance')
+            : ''
+        }
+      </aside>
+    </div>
 
     <footer>
       ${published ? `Published ${escapeHtml(published)} · ` : ''}

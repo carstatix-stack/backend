@@ -39,7 +39,8 @@ export async function buildApp() {
           'blob:',
         ],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        scriptSrc: ["'self'"],
+        // Public report HTML ships a small inline lightbox script.
+        scriptSrc: ["'self'", "'unsafe-inline'"],
         connectSrc: ["'self'"],
         fontSrc: ["'self'", 'data:'],
       },
