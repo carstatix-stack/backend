@@ -3,7 +3,11 @@ import type { FastifyInstance } from 'fastify';
 
 import { AppError } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
-import type { LoginInput, RegisterInput } from '../schemas/auth.schema.js';
+import type {
+  LoginInput,
+  RegisterInput,
+  UpdateProfileInput,
+} from '../schemas/auth.schema.js';
 
 const SALT_ROUNDS = 12;
 
@@ -116,4 +120,35 @@ export async function getUserById(userId: string) {
     createdAt: user.createdAt,
     billing,
   };
+}
+
+export async function updateUserProfile(
+  userId: string,
+  input: UpdateProfileInput,
+) {
+  const data: { name?: string | null; phone?: string | null } = {};
+
+  if (input.name !== undefined) {
+    data.name = input.name.trim();
+  }
+  if (input.phone !== undefined) {
+    const phone = input.phone.trim();
+    data.phone = phone.length > 0 ? phone : null;
+  }
+
+  if (Object.keys(data).length === 0) {
+    throw new AppError(400, 'No profile fields to update', 'EMPTY_UPDATE');
+  }
+
+  const existing = await prisma.user.findUnique({ where: { id: userId } });
+  if (!existing) {
+    throw new AppError(404, 'User not found', 'USER_NOT_FOUND');
+  }
+
+  await prisma.user.update({
+    where: { id: userId },
+    data,
+  });
+
+  return getUserById(userId);
 }

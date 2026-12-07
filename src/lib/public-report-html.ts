@@ -316,12 +316,12 @@ function renderLightbox(): string {
       <img id="lightbox-image" alt=""/>
     </div>
     <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Next photo">›</button>
-    <p class="lightbox-hint">Pinch to zoom · swipe or arrows to browse</p>
+    <p class="lightbox-hint">Tap photo to zoom · pinch · swipe to browse</p>
   </div>`;
 }
 
 function renderLightboxScript(): string {
-  // Vanilla lightbox with pinch/double-tap zoom — no external deps.
+  // Vanilla lightbox with single-tap / pinch zoom — no external deps.
   return `<script>
 (function () {
   var items = Array.prototype.slice.call(document.querySelectorAll('.photo[data-gallery-index]'));
@@ -344,7 +344,8 @@ function renderLightboxScript(): string {
   var pointers = new Map();
   var startDist = 0;
   var startScale = 1;
-  var lastTap = 0;
+  var moved = false;
+  var pinchActive = false;
 
   function applyTransform() {
     img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
@@ -355,6 +356,11 @@ function renderLightboxScript(): string {
     tx = 0;
     ty = 0;
     applyTransform();
+  }
+
+  function toggleZoom() {
+    if (scale > 1) resetZoom();
+    else { scale = 2.5; applyTransform(); }
   }
 
   function currentSrc(el) {
@@ -395,14 +401,28 @@ function renderLightboxScript(): string {
     resetZoom();
   }
 
-  function openFromSrc(src) {
+  function openFromSrc(src, captionText) {
     if (!src) return;
     var found = -1;
     for (var i = 0; i < items.length; i++) {
       if (currentSrc(items[i]) === src) { found = i; break; }
     }
-    if (found >= 0) show(found);
-    else if (hero && currentSrc(hero) === src) show(0);
+    if (found >= 0) {
+      show(found);
+      return;
+    }
+    if (hero && currentSrc(hero) === src) {
+      show(0);
+      return;
+    }
+    // Inspection thumbs (and other one-offs) are not always in the gallery grid.
+    img.src = src;
+    caption.textContent = captionText || '';
+    indexEl.textContent = '1';
+    totalEl.textContent = '1';
+    resetZoom();
+    root.hidden = false;
+    document.body.style.overflow = 'hidden';
   }
 
   items.forEach(function (el) {
@@ -413,11 +433,21 @@ function renderLightboxScript(): string {
 
   if (hero) {
     hero.addEventListener('click', function () {
-      openFromSrc(currentSrc(hero));
+      openFromSrc(currentSrc(hero), currentCaption(hero));
     });
   }
 
-  if (!items.length && !hero) return;
+  document.querySelectorAll('.inspect-photo[data-gallery-src]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      var src = el.getAttribute('data-gallery-src') || '';
+      var label = '';
+      var imgEl = el.querySelector('img');
+      if (imgEl && imgEl.getAttribute('alt')) label = imgEl.getAttribute('alt');
+      openFromSrc(src, label);
+    });
+  });
+
+  if (!items.length && !hero && !document.querySelector('.inspect-photo[data-gallery-src]')) return;
 
   closeBtn.addEventListener('click', hide);
   prevBtn.addEventListener('click', function () { show(index - 1); });
@@ -433,14 +463,11 @@ function renderLightboxScript(): string {
     if (e.key === 'ArrowRight') show(index + 1);
   });
 
+  // Single tap toggles zoom (matches "Tap to zoom" on thumbnails).
   img.addEventListener('click', function (e) {
     e.stopPropagation();
-    var now = Date.now();
-    if (now - lastTap < 300) {
-      if (scale > 1) resetZoom();
-      else { scale = 2.5; applyTransform(); }
-    }
-    lastTap = now;
+    if (moved || pinchActive) return;
+    toggleZoom();
   });
 
   function distance(a, b) {
@@ -451,9 +478,12 @@ function renderLightboxScript(): string {
 
   stage.addEventListener('pointerdown', function (e) {
     if (root.hidden) return;
+    if (e.target !== img && e.target !== stage) return;
+    moved = false;
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
     if (pointers.size === 2) {
+      pinchActive = true;
       var pts = Array.from(pointers.values());
       startDist = distance(pts[0], pts[1]);
       startScale = scale;
@@ -470,10 +500,14 @@ function renderLightboxScript(): string {
       if (startDist > 0) {
         scale = Math.min(4, Math.max(1, startScale * (dist / startDist)));
         applyTransform();
+        moved = true;
       }
     } else if (pointers.size === 1 && scale > 1) {
-      tx += e.clientX - prev.clientX;
-      ty += e.clientY - prev.clientY;
+      var dx = e.clientX - prev.clientX;
+      var dy = e.clientY - prev.clientY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+      tx += dx;
+      ty += dy;
       applyTransform();
     }
   });
@@ -481,6 +515,10 @@ function renderLightboxScript(): string {
   function endPointer(e) {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) startDist = 0;
+    if (pointers.size === 0) {
+      // Keep pinchActive briefly so the synthetic click after pinch is ignored.
+      setTimeout(function () { pinchActive = false; moved = false; }, 50);
+    }
   }
   stage.addEventListener('pointerup', endPointer);
   stage.addEventListener('pointercancel', endPointer);

@@ -1,6 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 
-import { loginSchema, registerSchema } from '../schemas/auth.schema.js';
+import {
+  loginSchema,
+  registerSchema,
+  updateProfileSchema,
+} from '../schemas/auth.schema.js';
 import * as authService from '../services/auth.service.js';
 
 const authRateLimit = {
@@ -30,6 +34,16 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [app.authenticate] },
     async (request, reply) => {
       const user = await authService.getUserById(request.userId!);
+      return reply.send({ user });
+    },
+  );
+
+  app.patch(
+    '/me',
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const body = updateProfileSchema.parse(request.body);
+      const user = await authService.updateUserProfile(request.userId!, body);
       return reply.send({ user });
     },
   );
