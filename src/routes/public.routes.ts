@@ -41,6 +41,16 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ report });
   });
 
+  /** Dynamically generated QR PNG for the public report URL. */
+  app.get('/reports/:slug/qr', async (request, reply) => {
+    const { slug } = request.params as { slug: string };
+    const png = await reportService.getPublicReportQrPng(slug);
+    return reply
+      .header('Cache-Control', 'public, max-age=300')
+      .type('image/png')
+      .send(png);
+  });
+
   /** Public HTML report page for QR scans. */
   app.get('/r/:slug', async (request, reply) => {
     const { slug } = request.params as { slug: string };

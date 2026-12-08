@@ -116,7 +116,6 @@ model Report {
   status       ReportStatus @default(DRAFT)
   progressStep Int          @default(1) @map("progress_step")
   publicSlug   String?      @unique @map("public_slug")
-  qrImageUrl   String?      @map("qr_image_url")
   publishedAt  DateTime?    @map("published_at")
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")

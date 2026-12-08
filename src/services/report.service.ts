@@ -13,7 +13,7 @@ import type {
   ObdReadingInput,
   StartReportInput,
 } from '../schemas/report.schema.js';
-import { generateQrPngDataUrl } from './qr.service.js';
+import { generateQrPngBuffer } from './qr.service.js';
 
 function hashIp(ip: string): string {
   return createHash('sha256').update(ip).digest('hex');
@@ -350,14 +350,13 @@ export async function publishReport(reportId: string, userId: string) {
 
   const publicSlug = createPublicSlug();
   const publicUrl = buildPublicReportUrl(publicSlug, env.PUBLIC_BASE_URL);
-  const qrDataUrl = await generateQrPngDataUrl(publicSlug, env.PUBLIC_BASE_URL);
+  // QR PNG is generated on demand via GET /reports/:slug/qr — not persisted.
 
   const updated = await prisma.report.update({
     where: { id: reportId },
     data: {
       status: 'PUBLISHED',
       publicSlug,
-      qrImageUrl: qrDataUrl,
       publishedAt: new Date(),
       progressStep: 7,
     },
@@ -367,7 +366,7 @@ export async function publishReport(reportId: string, userId: string) {
   return {
     report: updated,
     publicUrl,
-    qrDataUrl,
+    publicSlug,
   };
 }
 
@@ -410,6 +409,23 @@ export async function searchPublishedReportsByVin(vin: string) {
   }));
 }
 
+/** On-demand QR PNG for a published report (not stored in DB). */
+export async function getPublicReportQrPng(slug: string): Promise<Buffer> {
+  const report = await prisma.report.findFirst({
+    where: {
+      publicSlug: slug,
+      status: 'PUBLISHED',
+    },
+    select: { publicSlug: true },
+  });
+
+  if (!report?.publicSlug) {
+    throw new AppError(404, 'Report not found', 'REPORT_NOT_FOUND');
+  }
+
+  return generateQrPngBuffer(report.publicSlug, env.PUBLIC_BASE_URL);
+}
+
 export async function getPublicReport(slug: string) {
   const report = await prisma.report.findFirst({
     where: {
@@ -436,15 +452,11 @@ export async function getPublicReport(slug: string) {
   const vin = fullVin(report.vehicle.vin);
   const publicSlug = report.publicSlug!;
   const publicUrl = `${env.PUBLIC_BASE_URL}/r/${publicSlug}`;
-  const qrImageUrl =
-    report.qrImageUrl?.trim() ||
-    (await generateQrPngDataUrl(publicSlug, env.PUBLIC_BASE_URL));
 
   return {
     id: report.id,
     slug: publicSlug,
     publicUrl,
-    qrImageUrl,
     publishedAt: report.publishedAt,
     vehicle: {
       make: report.vehicle.make,
