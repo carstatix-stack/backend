@@ -434,9 +434,17 @@ export async function getPublicReport(slug: string) {
   }
 
   const vin = fullVin(report.vehicle.vin);
+  const publicSlug = report.publicSlug!;
+  const publicUrl = `${env.PUBLIC_BASE_URL}/r/${publicSlug}`;
+  const qrImageUrl =
+    report.qrImageUrl?.trim() ||
+    (await generateQrPngDataUrl(publicSlug, env.PUBLIC_BASE_URL));
 
   return {
-    slug: report.publicSlug,
+    id: report.id,
+    slug: publicSlug,
+    publicUrl,
+    qrImageUrl,
     publishedAt: report.publishedAt,
     vehicle: {
       make: report.vehicle.make,
