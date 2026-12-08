@@ -57,14 +57,25 @@ function section(title: string, body: string, eyebrow?: string): string {
   </section>`;
 }
 
+const COVER_CATEGORY_PRIORITY = [
+  'insp_lights',
+  'insp_brakes',
+  'insp_tires',
+  'insp_steering_suspension',
+  'front_exterior',
+];
+
+/** First (oldest) matching photo — media is loaded ascending by createdAt. */
 function pickCoverPhoto(media: PublicReportData['media']): MediaItem | null {
   const photos = (media ?? []).filter((m) => m.type === 'PHOTO' && m.url);
   if (!photos.length) return null;
-  const preferred =
-    photos.find((m) => m.category.toLowerCase() === 'insp_lights') ??
-    photos.find((m) => m.category.toLowerCase() === 'insp_brakes') ??
-    photos.find((m) => m.category.toLowerCase() === 'front_exterior');
-  return preferred ?? photos[0] ?? null;
+  for (const category of COVER_CATEGORY_PRIORITY) {
+    const match = photos.find(
+      (m) => m.category.toLowerCase() === category.toLowerCase(),
+    );
+    if (match) return match;
+  }
+  return photos[0] ?? null;
 }
 
 function renderObd(obd: Record<string, unknown> | null): string {
@@ -199,11 +210,13 @@ function renderInspections(
     return '<p class="empty">No inspection checklist recorded.</p>';
   }
 
-  const photosByCategory = new Map(
-    media
-      .filter((m) => m.type === 'PHOTO' && m.url)
-      .map((m) => [m.category, m] as const),
-  );
+  // Keep the first (oldest) photo per category — matches cover + Explore.
+  const photosByCategory = new Map<string, MediaItem>();
+  for (const m of media.filter((item) => item.type === 'PHOTO' && item.url)) {
+    if (!photosByCategory.has(m.category)) {
+      photosByCategory.set(m.category, m);
+    }
+  }
 
   const items = inspections
     .map((item) => {

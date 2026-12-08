@@ -35,6 +35,10 @@ const COVER_CATEGORY_PRIORITY = [
   'front_exterior',
 ];
 
+/**
+ * Prefer the first (oldest) photo in each category so Explore matches the
+ * public report hero, which loads media ascending by createdAt.
+ */
 function resolveCoverImageUrl(report: ReportCardSource): string | null {
   const photos = (report.media ?? []).filter(
     (m) => m.type === 'PHOTO' && typeof m.url === 'string' && m.url.trim(),
@@ -42,7 +46,9 @@ function resolveCoverImageUrl(report: ReportCardSource): string | null {
   if (!photos.length) return null;
 
   for (const category of COVER_CATEGORY_PRIORITY) {
-    const match = photos.find((m) => m.category === category);
+    const match = photos.find(
+      (m) => m.category.toLowerCase() === category.toLowerCase(),
+    );
     if (match?.url) return match.url.trim();
   }
   return photos[0]!.url!.trim();
@@ -74,7 +80,8 @@ const cardInclude = {
   listing: true,
   media: {
     where: { type: 'PHOTO' as const, url: { not: null } },
-    orderBy: { createdAt: 'desc' as const },
+    // Oldest-first so the first insp_lights shot matches the public report cover.
+    orderBy: { createdAt: 'asc' as const },
     select: { type: true, category: true, url: true },
   },
 } as const;
