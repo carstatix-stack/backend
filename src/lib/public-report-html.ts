@@ -838,7 +838,7 @@ export function renderPublicReportHtml(data: PublicReportData): string {
         ${section('Photo gallery', renderMedia(data.media), 'Media')}
       </div>
       <aside class="layout-side">
-        ${section('Listing', renderListing(data.listing), 'Seller')}
+        ${section('Listing', renderListing(data.listing))}
         ${
           data.cosmetic
             ? section('Cosmetic condition (legacy)', renderCosmetic(data.cosmetic), 'Appearance')
